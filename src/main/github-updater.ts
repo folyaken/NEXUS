@@ -35,6 +35,10 @@ const GITHUB_API = 'https://api.github.com/repos';
 // v26.3.27 is the latest stable release, but lacks Windows TUN auto-routing.
 // This reviewed release supports the routing schema used by Split Tunneling.
 export const XRAY_TUN_RELEASE = 'v26.7.28';
+// Flowseal v2.0.0 перешёл на ядро zapret2 (winws2.exe, Lua-стратегии) и несовместим
+// с этой линией модуля. «Обход DPI» закреплён на последнем релизе с winws.exe —
+// поддержка zapret2 идёт отдельным модулем «Обход 2.0».
+export const ZAPRET_WINWS1_RELEASE = '1.10.4';
 // Official GitHub release metadata for the pinned fallback. It remains
 // verifiable even when the GitHub API is temporarily unavailable.
 const XRAY_TUN_ASSETS: Record<string, { size: number; sha256: string }> = {
@@ -110,6 +114,7 @@ export class GithubUpdater extends EventEmitter {
       id: 'zapret',
       name: 'Обход DPI',
       repo: 'Flowseal/zapret-discord-youtube',
+      releaseTag: ZAPRET_WINWS1_RELEASE,
       assetKind: 'zip',
       selectAsset: (assets) => process.platform === 'win32' ? assets.find((asset) => asset.name.endsWith('.zip') && asset.name.includes('zapret-discord-youtube')) : undefined,
       install: (assetPath, version) => this.installZapret(assetPath, version),
