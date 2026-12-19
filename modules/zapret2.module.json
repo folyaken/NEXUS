@@ -1,7 +1,7 @@
 {
   "id": "zapret2",
   "name": "Обход 2.0",
-  "description": "Новое ядро zapret2: стратегии на Lua, игровые фильтры и докачка видео YouTube WS.",
+  "description": "Обход нового поколения для YouTube и Discord на Lua-скриптах. Плюс режим для игр и догрузка зависших видео.",
   "enabled": false,
   "executable": "./bin/zapret2/bin/winws2.exe",
   "args": [],

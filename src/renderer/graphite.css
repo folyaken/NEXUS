@@ -115,6 +115,7 @@
 .appearance-graphite .module-meta { color: #b2afbb; }
 .appearance-graphite .meta-dot { background: #8e8b98; }
 .appearance-graphite .module-action { color: #bebcc6; }
+.appearance-graphite .new-flag { text-shadow: 0 0 12px rgba(228,191,128,.45); }
 .appearance-graphite .pulse-panel { border: 1px solid rgba(159,142,215,.12); background: linear-gradient(155deg, rgba(30,28,37,.6), rgba(19,18,25,.7)); }
 .appearance-graphite .panel-topline .mini-label { color: #908d9a; }
 .appearance-graphite .pulse-title strong { color: #efedf6; }

@@ -114,6 +114,7 @@
 .appearance-crimson .module-meta { color: #bdb2b3; }
 .appearance-crimson .meta-dot { background: #9a8e90; }
 .appearance-crimson .module-action { color: #c6bcbd; }
+.appearance-crimson .new-flag { text-shadow: 0 0 12px rgba(227,114,66,.3375); }
 .appearance-crimson .pulse-panel { border: 1px solid rgba(170,52,67,.09); background: linear-gradient(155deg, rgba(34,26,27,.6), rgba(23,16,17,.7)); }
 .appearance-crimson .panel-topline .mini-label { color: #9c9092; }
 .appearance-crimson .pulse-title strong { color: #f6edee; }

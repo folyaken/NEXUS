@@ -783,7 +783,8 @@ const EN: Record<string, string> = {
   'Параметры сохранены, модуль перезапущен': 'Options saved, module restarted',
   'Настройки сохранены': 'Settings saved',
   'Настройки сохранены, модуль перезапущен': 'Settings saved, module restarted',
-  'Новое ядро zapret2: стратегии на Lua, игровые фильтры и докачка видео YouTube WS.': 'The new zapret2 core: Lua strategies, game filters and YouTube WS video recovery.',
+  'Обход нового поколения для YouTube и Discord на Lua-скриптах. Плюс режим для игр и догрузка зависших видео.':
+    'Next-generation bypass for YouTube and Discord on Lua scripts. Plus a game mode and recovery for stalled videos.',
   'Игровой фильтр': 'Game filter',
   'Перехватывает игровые порты и применяет к ним стратегии обхода. Включите, если в игре не находятся игроки или не работает мультиплеер.': 'Captures game ports and applies the bypass strategies to them. Turn it on if the game cannot find players or multiplayer does not work.',
   'Выключен': 'Off',
