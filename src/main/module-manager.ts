@@ -202,12 +202,9 @@ export class ModuleManager extends EventEmitter {
     if (this.isRunning(id)) throw new Error('Сначала остановите модуль');
     if (this.isUpdating(id)) throw new Error('Дождитесь завершения обновления модуля');
 
-    const strategyFile = await this.findFile(this.modulesDir, `${strategy}.bat`);
-    const strategies = { ...(module.strategies ?? {}) };
-    if (strategyFile) strategies[strategy] = `./${path.relative(this.modulesDir, strategyFile).split(path.sep).join('/')}`;
+    await this.resolveStrategyFile(module, strategy);
     module.strategy = strategy;
     module.launch_mode = 'batch';
-    module.strategies = strategies;
     await this.persistModule(module);
     this.emit('changed', this.list());
     this.emitLog(id, 'info', `Выбрана стратегия: ${strategy}`);
@@ -477,15 +474,17 @@ export class ModuleManager extends EventEmitter {
     if (!module) throw new Error('Модуль не найден');
     if (this.isUpdating(id)) throw new Error('Дождитесь завершения обновления модуля');
 
-    const searchRoot = module.working_dir ? this.resolvePath(module.working_dir) : path.join(this.modulesDir, 'bin');
+    const searchRoot = this.profileSearchRoot(module);
     const discovered = await this.findBatchProfiles(searchRoot);
-    if (!discovered.length) {
-      throw new Error('Профили не найдены. Нажмите «Проверить обновления» и дождитесь загрузки модуля.');
-    }
-
     const strategies: Record<string, string> = {};
     for (const file of discovered) {
+      // Чужие профили (одинаковые имена у «Обхода DPI» и «Обход 2.0») не
+      // попадают в список: каждый модуль работает только со своими файлами.
+      if (!(await this.profileFitsModule(module, file))) continue;
       strategies[path.basename(file, '.bat')] = `./${path.relative(this.modulesDir, file).split(path.sep).join('/')}`;
+    }
+    if (!Object.keys(strategies).length) {
+      throw new Error('Профили не найдены. Нажмите «Проверить обновления» и дождитесь загрузки модуля.');
     }
 
     module.strategies = strategies;
@@ -500,6 +499,64 @@ export class ModuleManager extends EventEmitter {
   }
 
   /** Профили запуска (.bat) внутри установленного релиза, без служебных скриптов. */
+  /**
+   * Корень поиска профилей модуля.
+   *
+   * Профили лежат в собственном релизе модуля (`modules/bin/<id>`), но раньше
+   * поиск шёл по общей папке `modules/bin`: у «Обхода DPI» и «Обход 2.0» файлы
+   * профилей называются одинаково (`general (ALT10).bat`), и модуль подхватывал
+   * чужой батник под другое ядро — запуск падал «Профиль ... не удалось
+   * разобрать». Теперь каждый модуль смотрит только в свою папку.
+   */
+  private profileSearchRoot(module: ModuleManifest): string {
+    const ownRoot = path.join(this.modulesDir, 'bin', module.id);
+    if (existsSync(ownRoot)) return ownRoot;
+    return module.working_dir ? this.resolvePath(module.working_dir) : path.join(this.modulesDir, 'bin');
+  }
+
+  /**
+   * Подходит ли профиль ядру модуля.
+   *
+   * Профили «Обхода DPI» описывают winws.exe, «Обход 2.0» — winws2.exe.
+   * Чужой профиль разобрать нельзя, а имена файлов у обоих модулей одинаковые.
+   * Отбраковывается именно чужое ядро: файл без упоминаний ядер остаётся —
+   * такой разборщик профиля и так отвергнет с честной ошибкой.
+   */
+  private async profileFitsModule(module: ModuleManifest, filePath: string): Promise<boolean> {
+    if (module.id !== 'zapret' && module.id !== 'zapret2') return true;
+    let content: string;
+    try {
+      content = await fs.readFile(filePath, 'utf8');
+    } catch {
+      return false;
+    }
+    const v2 = /winws2\.exe/i.test(content);
+    const v1 = /winws\.exe/i.test(content) && !v2;
+    return module.id === 'zapret2' ? !v1 : !v2;
+  }
+
+  /**
+   * Находит файл выбранного профиля и записывает его путь в манифест.
+   *
+   * Сначала проверяется уже известный путь: записи прошлых версий могли
+   * указывать на чужой модуль — тогда путь переписывается на правильный и
+   * сохраняется, и запуск самоизлечивается без действий пользователя.
+   */
+  private async resolveStrategyFile(module: ModuleManifest, strategy: string): Promise<string | null> {
+    const known = module.strategies?.[strategy];
+    if (known) {
+      const knownPath = this.resolvePath(known);
+      if (await this.profileFitsModule(module, knownPath)) return knownPath;
+    }
+    const discovered = await this.findFile(this.profileSearchRoot(module), `${strategy}.bat`);
+    if (!discovered || !(await this.profileFitsModule(module, discovered))) return null;
+    const value = `./${path.relative(this.modulesDir, discovered).split(path.sep).join('/')}`;
+    module.strategies = { ...(module.strategies ?? {}), [strategy]: value };
+    module.strategy = strategy;
+    await this.persistModule(module);
+    return discovered;
+  }
+
   private async findBatchProfiles(root: string): Promise<string[]> {
     const found: string[] = [];
     const skip = /^(?:service|check_?updates?|cleanup|diagnos|install|remove|uninstall|stop|kill|update|preset|blockcheck)/i;
@@ -576,17 +633,8 @@ export class ModuleManager extends EventEmitter {
 
     if (module.launch_mode === 'batch') {
       const strategy = module.strategy ?? Object.keys(module.strategies ?? {})[0] ?? 'general (ALT10)';
-      let strategyValue = module.strategies?.[strategy];
-      if (!strategyValue) {
-        const discovered = await this.findFile(this.modulesDir, `${strategy}.bat`);
-        if (discovered) {
-          strategyValue = `./${path.relative(this.modulesDir, discovered).split(path.sep).join('/')}`;
-          module.strategies = { ...(module.strategies ?? {}), [strategy]: strategyValue };
-          module.strategy = strategy;
-        }
-      }
-      const batchFile = strategyValue ? this.resolvePath(strategyValue) : '';
-      if (!batchFile || !existsSync(batchFile)) {
+      const batchFile = (await this.resolveStrategyFile(module, strategy)) ?? '';
+      if (!batchFile) {
         const message = `Стратегия ${strategy}.bat не найдена. Нажмите «Запустить» ещё раз — Zapret скачается автоматически.`;
         this.failModule(module, message);
         throw new Error(message);
@@ -624,7 +672,10 @@ export class ModuleManager extends EventEmitter {
         // Профили zapret2 собирают команду через service.bat с интерактивными
         // шагами и проверкой обновлений — запускать их через командный файл
         // нельзя. Неразобранный профиль — честная ошибка, а не тихий сбой.
-        const message = `Профиль ${path.basename(batchFile)} не удалось разобрать для запуска ядра. Выберите другой профиль или нажмите «Проверить обновления», чтобы переустановить модуль.`;
+        const coreMissing = !existsSync(path.join(path.dirname(batchFile), 'bin', 'winws2.exe'));
+        const message = coreMissing
+          ? 'Ядро winws2.exe не найдено рядом с профилем. Нажмите «Проверить обновления», чтобы переустановить модуль.'
+          : `Профиль ${path.basename(batchFile)} не удалось разобрать для запуска ядра. Выберите другой профиль или нажмите «Проверить обновления», чтобы переустановить модуль.`;
         this.failModule(module, message);
         throw new Error(message);
       } else {
