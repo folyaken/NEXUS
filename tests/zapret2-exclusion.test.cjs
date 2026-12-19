@@ -62,6 +62,8 @@ const WINWS2_IMAGES = { 'winws2.exe': [FAKE_WINWS2_PID], winws2: [FAKE_WINWS2_PI
     const logs = manager.getLogs('zapret2').map((entry) => entry.message).join('\n');
     assert.match(logs, /одновременно работает только один обход DPI/, 'причина остановки записана в журнал');
     assert.match(manager.getLogs('zapret').map((entry) => entry.message).join('\n'), /Модуль остановлен/, 'старый обход действительно остановлен');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(temp, 'zapret.module.json'), 'utf8')).enabled, false,
+      'остановленный сосед снимается с автозапуска — иначе после перезагрузки поднялись бы оба');
 
     // --- Обратное направление: «Обход DPI» останавливает «Обход 2.0» --------
     const reverseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-zapret2-exclusion-reverse-'));
@@ -73,6 +75,8 @@ const WINWS2_IMAGES = { 'winws2.exe': [FAKE_WINWS2_PID], winws2: [FAKE_WINWS2_PI
     await reverse['stopExclusiveSibling']('zapret');
     const reverseState = reverse.list().find((item) => item.id === 'zapret2');
     assert.match(reverse.getLogs('zapret2').map((entry) => entry.message).join('\n'), /Модуль остановлен/, 'новый обход действительно остановлен');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(reverseDir, 'zapret2.module.json'), 'utf8')).enabled, false,
+      'в обратном направлении отметка тоже снимается');
     fs.rmSync(reverseDir, { recursive: true, force: true });
 
     // --- Нечего останавливать — ничего не происходит ------------------------
@@ -85,6 +89,8 @@ const WINWS2_IMAGES = { 'winws2.exe': [FAKE_WINWS2_PID], winws2: [FAKE_WINWS2_PI
     await idle['stopExclusiveSibling']('zapret2');
     const idleLogs = idle.getLogs('zapret2').map((entry) => entry.message).join('\n');
     assert.ok(!idleLogs.includes('одновременно работает только один обход DPI'), 'без работающего соседа остановки нет');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(idleDir, 'zapret.module.json'), 'utf8')).enabled, false,
+      'отметка неработающего соседа снимается молча: он не должен подняться после перезагрузки');
     fs.rmSync(idleDir, { recursive: true, force: true });
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

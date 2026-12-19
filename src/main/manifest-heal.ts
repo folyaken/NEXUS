@@ -1,11 +1,12 @@
 /**
- * Лечение «огрызков» манифестов.
+ * Синхронизация манифестов модулей со штатным описанием из установщика.
  *
- * Апдейтер, не найдя манифест модуля, создаёт минималистичный: name равен id,
- * категория other. Такой модуль работает, но выглядит в реестре как «zapret»
- * вместо «Обход DPI». Здесь огрызок обогащается человеческими полями из
- * штатного манифеста, который едет в установщике, — рабочие поля (пути,
- * стратегии, версия) остаются от пользователя.
+ * Модули работают из `userData`, куда манифесты копируются при первом запуске.
+ * Раньше существующий файл не обновлялся, и после обновления приложения
+ * пользователь видел старое описание модуля («Новое ядро zapret2…» вместо
+ * нового), а иногда и старый путь запуска ядра. Здесь штатный манифест из
+ * установщика переносит свои поля в пользовательский, а состояние пользователя
+ * (включён/выключен, выбранная стратегия, версия ядра) остаётся как было.
  */
 
 export interface ManifestLike {
@@ -17,22 +18,36 @@ export interface ManifestLike {
   [key: string]: unknown;
 }
 
-/** Похоже ли, что манифест — огрызок: имени нет или имя равно id. */
+/**
+ * Поля рабочего состояния: их штатный манифест не перетирает.
+ *
+ * enabled/status/pid — отметки пользователя и живое состояние, strategy и
+ * strategies выбираются в интерфейсе, installed_version выставляется апдейтером
+ * при установке ядра.
+ */
+const USER_STATE_FIELDS = ['enabled', 'status', 'pid', 'strategy', 'strategies', 'installed_version'] as const;
+
+/** Похоже ли, что манифест — «огрызок» апдейтера: имени нет или имя равно id. */
 export function isStubManifest(manifest: ManifestLike): boolean {
   return !manifest.name || manifest.name === manifest.id;
 }
 
 /**
- * Возвращает манифест с человеческими полями из штатного, либо null,
- * если лечить нечего (это не огрызок или в штатном нет имени).
+ * Возвращает пользовательский манифест, обновлённый полями штатного, либо
+ * null, если менять нечего (штатный пустой или расхождений нет).
+ *
+ * Штатный манифест — источник правды для описания модуля и путей запуска;
+ * поля из USER_STATE_FIELDS всегда берутся из пользовательского манифеста.
  */
-export function healStubManifest(user: ManifestLike, bundled: ManifestLike): ManifestLike | null {
-  if (!isStubManifest(user) || !bundled.name) return null;
-  return {
-    ...user,
-    name: bundled.name,
-    category: user.category && user.category !== 'other' ? user.category : bundled.category ?? user.category,
-    description: user.description ?? bundled.description,
-    icon: user.icon && user.icon !== '◈' ? user.icon : bundled.icon ?? user.icon,
-  };
+export function syncBundledManifest(user: ManifestLike, bundled: ManifestLike): ManifestLike | null {
+  if (!bundled || !bundled.name) return null;
+  const userState: Record<string, unknown> = {};
+  for (const field of USER_STATE_FIELDS) {
+    if (field in user) userState[field] = user[field];
+  }
+  const merged: ManifestLike = { ...user, ...bundled, ...userState };
+  const changed = Object.keys(merged).some(
+    (key) => JSON.stringify(merged[key]) !== JSON.stringify(user[key]),
+  );
+  return changed ? merged : null;
 }

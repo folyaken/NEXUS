@@ -24,7 +24,7 @@ import { listRunningApps } from './running-apps';
 import { LAUNCH_AT_LOGIN_FLAG, legacyRunKeyCleanup, setLoginTask } from './launch-at-login';
 import { migrateLegacyUserData } from './legacy-migration';
 import { closeStaleCopies } from './copy-guard';
-import { healStubManifest, type ManifestLike } from './manifest-heal';
+import { syncBundledManifest, type ManifestLike } from './manifest-heal';
 import { DEFAULT_SETTINGS, type AboutSystemInfo, type AppSettings, type ModuleLog, type NexusUpdateCheck, type UserProfile, type VpnSplitApp, type VpnStatus } from './types';
 
 declare const __dirname: string;
@@ -800,14 +800,21 @@ async function resolveModulesDir(): Promise<string> {
         await fs.copyFile(source, destination);
         continue;
       }
-      // Огрызок манифеста (name = id, категория other) появляется, когда
-      // апдейтер создаёт файл раньше копирования штатного: модуль работает,
-      // но выглядит в реестре сырым id. Лечим из вложенного манифеста.
+      // Существующий манифест обновляется из штатного: название, описание и
+      // пути запуска берутся из установщика, состояние пользователя (включён,
+      // стратегии, версия ядра) сохраняется. Раньше файл не трогался, и после
+      // обновления приложения оставалось старое описание модуля.
       try {
         const bundled = JSON.parse(await fs.readFile(source, 'utf8')) as ManifestLike;
         const user = JSON.parse(await fs.readFile(destination, 'utf8')) as ManifestLike;
-        const healed = healStubManifest(user, bundled);
-        if (healed) await fs.writeFile(destination, `${JSON.stringify(healed, null, 2)}\n`, 'utf8');
+        const synced = syncBundledManifest(user, bundled);
+        if (synced) {
+          // Метку времени файла сохраняем: по ней автозапуск определяет, какой
+          // обход включали последним, а косметическое обновление её ломает.
+          const before = await fs.stat(destination);
+          await fs.writeFile(destination, `${JSON.stringify(synced, null, 2)}\n`, 'utf8');
+          await fs.utimes(destination, before.atime, before.mtime).catch(() => undefined);
+        }
       } catch {
         // Повреждённые файлы вслепую не переписываем.
       }

@@ -182,6 +182,7 @@ export class ModuleManager extends EventEmitter {
   }
 
   async startEnabled(): Promise<void> {
+    await this.resolveExclusiveEnabledConflict();
     for (const module of this.modules.values()) {
       if (!module.enabled || module.development || module.id === 'jey2ray') continue;
       if (this.isRunning(module.id)) continue;
@@ -359,10 +360,14 @@ export class ModuleManager extends EventEmitter {
   }
 
   /**
-   * Останавливает второй обход DPI, если тот работает.
+   * Останавливает второй обход DPI, если тот работает, и снимает его отметку
+   * «включён».
    *
    * Работающий снаружи (не через NEXUS) процесс тоже учитывается: он
-   * обнаруживается по имени ядра и останавливается перед запуском.
+   * обнаруживается по имени ядра и останавливается перед запуском. Отметка
+   * снимается даже у неработающего соседа: иначе после перезагрузки автозапуск
+   * поднял бы оба обхода, а победил бы случайный. Автозапуск поднимает ровно
+   * тот обход, который пользователь включил последним.
    */
   private async stopExclusiveSibling(id: string): Promise<void> {
     const siblingId = EXCLUSIVE_SIBLING[id];
@@ -373,9 +378,60 @@ export class ModuleManager extends EventEmitter {
       const pid = await this.discoverWorker(sibling);
       if (pid) this.workerPids.set(siblingId, pid);
     }
-    if (!this.processes.has(siblingId) && !this.workerPids.has(siblingId)) return;
-    await this.stop(siblingId, { forget: false });
-    this.emitLog(id, 'info', `«${sibling.name}» остановлен — одновременно работает только один обход DPI`);
+    const running = this.processes.has(siblingId) || this.workerPids.has(siblingId);
+    if (running) {
+      await this.stop(siblingId, { forget: true });
+      this.emitLog(id, 'info', `«${sibling.name}» остановлен — одновременно работает только один обход DPI`);
+      return;
+    }
+    if (sibling.enabled) {
+      sibling.enabled = false;
+      await this.persistModule(sibling);
+    }
+  }
+
+  /**
+   * Разрешает «двойное включение» пары взаимоисключающих обходов.
+   *
+   * Новая логика снимает отметку у второго обхода сразу, но у пользователей
+   * прошлых версий могли остаться включёнными оба: автозапуск поднимал бы
+   * случайный из них. Побеждает тот, кого включали последним — это видно по
+   * метке времени файла манифеста (она сохраняется даже при косметическом
+   * обновлении описания из установщика).
+   */
+  private async resolveExclusiveEnabledConflict(): Promise<void> {
+    const handled = new Set<string>();
+    for (const [id, siblingId] of Object.entries(EXCLUSIVE_SIBLING)) {
+      const pairKey = [id, siblingId].sort().join('|');
+      if (handled.has(pairKey)) continue;
+      handled.add(pairKey);
+      const first = this.modules.get(id);
+      const second = this.modules.get(siblingId);
+      if (!first || !second || !first.enabled || !second.enabled) continue;
+      const [winner, loser] = (await this.manifestMtime(first.id)) >= (await this.manifestMtime(second.id))
+        ? [first, second]
+        : [second, first];
+      loser.enabled = false;
+      await this.persistModule(loser);
+      this.emitLog(loser.id, 'info', `Автозапуск: включены оба обхода — работает «${winner.name}», он включался последним`);
+    }
+  }
+
+  /** Метка времени файла манифеста: когда модуль включали в последний раз. */
+  private async manifestMtime(id: string): Promise<number> {
+    try {
+      const entries = await fs.readdir(this.modulesDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.module.json')) continue;
+        const filePath = path.join(this.modulesDir, entry.name);
+        const raw = JSON.parse(await fs.readFile(filePath, 'utf8')) as Partial<ModuleManifest>;
+        if (raw.id !== id) continue;
+        return (await fs.stat(filePath)).mtimeMs;
+      }
+    } catch {
+      // Без метки модуль считается самым старым.
+    }
+    return 0;
   }
 
   /** Фактическое состояние модуля: процесс, PID и доступность порта. */
