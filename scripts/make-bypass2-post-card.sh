@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Карточка релиза NEXUS 1.7.0 «Обход 2.0» для Telegram (1280x720).
+# Карточка релиза NEXUS 1.7.1 «Обход 2.0» для Telegram (1280x720).
 #
 # Индивидуальная сетка этого выпуска: гигантская «2.0» — герой макета,
 # три строки изменений вместо плиток 2x2 прошлых карточек, знак NEXUS
@@ -14,7 +14,7 @@
 # Использование:  bash scripts/make-bypass2-post-card.sh [путь-к-png]
 set -e
 
-OUT="${1:-brand/posts/card-1.7.0.png}"
+OUT="${1:-brand/posts/card-1.7.1.png}"
 case "$OUT" in
   /*) ;;
   *) OUT="$(pwd)/$OUT" ;;
@@ -127,7 +127,7 @@ convert -size 78x26 xc:none \
 convert b2-bg.png b2-ribbon.png -geometry +88+54 -composite \
   -font "$F_GROT" -pointsize 22 -kerning 3 -fill "$INK" -annotate +142+84 'NEXUS' \
   b2-vpill.png -geometry +$((142 + NEXUS_W + 14))+56 -composite \
-  -font "$F_MONO" -pointsize 11 -kerning 0 -fill "$ACC" -annotate +$((142 + NEXUS_W + 28))+73 'v1.7.0' \
+  -font "$F_MONO" -pointsize 11 -kerning 0 -fill "$ACC" -annotate +$((142 + NEXUS_W + 28))+73 'v1.7.1' \
   b2-brand.png
 
 # ── Левая колонка: кикер, герой «Обход 2.0», подзаголовок ────────────────
