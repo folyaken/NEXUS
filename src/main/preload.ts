@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { CommunityLink } from './community';
 import type { DnsCheckResult, DnsProviderMeasureResult } from './dns-check';
-import type { AboutSystemInfo, AppSettings, DpiExpertOptions, DpiHostlistResult, ModuleStatusReport, TgProxyOptions, ModuleLog, ModuleManifest, NexusUpdateCheck, UpdateInfo, UserProfile, VpnDiagnostics, VpnLatencySample, VpnProfile, VpnRuntime, VpnSplitApp } from './types';
+import type { AboutSystemInfo, AppSettings, DpiExpertOptions, DpiHostlistResult, ModuleStatusReport, TgProxyOptions, ModuleLog, ModuleManifest, NexusUpdateCheck, UpdateInfo, UserProfile, VpnDiagnostics, VpnLatencySample, VpnProfile, VpnRuntime, VpnSplitApp, Zapret2GameFilterState, Zapret2YoutubeWsState } from './types';
 import type { RunningApp } from './running-apps';
 
 contextBridge.exposeInMainWorld('nexus', {
@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('nexus', {
   setTgProxyOptions: (id: string, options: TgProxyOptions): Promise<ModuleManifest> => ipcRenderer.invoke('modules:set-tg-options', id, options),
   checkModuleStatus: (id: string): Promise<ModuleStatusReport> => ipcRenderer.invoke('modules:check-status', id),
   refreshModuleStrategies: (id: string): Promise<ModuleManifest> => ipcRenderer.invoke('modules:refresh-strategies', id),
+  getZapret2Toggles: (id: string): Promise<{ gameFilter: Zapret2GameFilterState; youtubeWs: Zapret2YoutubeWsState }> => ipcRenderer.invoke('modules:zapret2-toggles', id),
+  setZapret2GameFilter: (id: string, input: Partial<Zapret2GameFilterState>): Promise<void> => ipcRenderer.invoke('modules:zapret2-game-filter', id, input),
+  setZapret2YoutubeWs: (id: string, input: Partial<Zapret2YoutubeWsState>): Promise<void> => ipcRenderer.invoke('modules:zapret2-youtube-ws', id, input),
   isElevated: (): Promise<boolean> => ipcRenderer.invoke('runtime:is-elevated'),
   getDpiHosts: (): Promise<string[]> => ipcRenderer.invoke('dpi:list-hosts'),
   addDpiHost: (host: string): Promise<DpiHostlistResult> => ipcRenderer.invoke('dpi:add-host', host),

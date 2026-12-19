@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { readDpiExpertOptions } from '../main/dpi-arguments';
 import { readTgProxyOptions } from '../main/tg-proxy-options';
-import type { DpiExpertOptions, ModuleManifest, ModuleStatusReport, TgProxyOptions } from '../main/types';
+import type { DpiExpertOptions, ModuleManifest, ModuleStatusReport, TgProxyOptions, Zapret2GameFilterState, Zapret2YoutubeWsState } from '../main/types';
 import { t } from '../main/i18n';
 
 /**
@@ -608,6 +608,146 @@ function StrategySelect({ options, value, disabled, onSelect }: {
   </div>;
 }
 
+/**
+ * Переключатели «Обход 2.0»: игровой фильтр и режим докачки YouTube WS.
+ *
+ * Каждая группа сохраняется отдельно: настройки живут в разных файлах-флага
+ * релиза, и перезапуск модуля нужен только той группе, что изменилась.
+ */
+function Zapret2TogglesSection({ module, onToast }: { module: ModuleManifest; onToast: (message: string) => void }) {
+  const [gameFilter, setGameFilter] = useState<Zapret2GameFilterState | null>(null);
+  const [youtubeWs, setYoutubeWs] = useState<Zapret2YoutubeWsState | null>(null);
+  const [savedFilter, setSavedFilter] = useState<Zapret2GameFilterState | null>(null);
+  const [savedYoutube, setSavedYoutube] = useState<Zapret2YoutubeWsState | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.nexus?.getZapret2Toggles(module.id)
+      .then((next) => {
+        if (cancelled) return;
+        setGameFilter(next.gameFilter);
+        setSavedFilter(next.gameFilter);
+        setYoutubeWs(next.youtubeWs);
+        setSavedYoutube(next.youtubeWs);
+      })
+      .catch((error) => onToast(cleanError(error)));
+    return () => { cancelled = true; };
+    // onToast стабилен на уровне страницы и не должен перезапрашивать состояние.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [module.id]);
+
+  const isRunning = module.status === 'running' || module.status === 'starting';
+  const filterDirty = Boolean(gameFilter && savedFilter && gameFilter.mode !== savedFilter.mode);
+  const youtubeDirty = Boolean(youtubeWs && savedYoutube && youtubeWs.mode !== savedYoutube.mode);
+
+  const applyFilter = async () => {
+    if (!gameFilter || busy) return;
+    setBusy('game');
+    try {
+      await window.nexus?.setZapret2GameFilter(module.id, gameFilter);
+      setSavedFilter(gameFilter);
+      onToast(isRunning ? t('Настройки сохранены, модуль перезапущен') : t('Настройки сохранены'));
+    } catch (error) {
+      onToast(cleanError(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const applyYoutube = async () => {
+    if (!youtubeWs || busy) return;
+    setBusy('youtube');
+    try {
+      await window.nexus?.setZapret2YoutubeWs(module.id, youtubeWs);
+      setSavedYoutube(youtubeWs);
+      onToast(isRunning ? t('Настройки сохранены, модуль перезапущен') : t('Настройки сохранены'));
+    } catch (error) {
+      onToast(cleanError(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!gameFilter || !youtubeWs) return null;
+
+  const gameModes: Array<{ value: Zapret2GameFilterState['mode']; title: string; hint: string }> = [
+    { value: 'disabled', title: t('Выключен'), hint: t('Игровой трафик не перехватывается.') },
+    { value: 'all', title: t('TCP и UDP'), hint: t('Перехватываем игровые соединения на портах 1024-65535.') },
+    { value: 'tcp', title: t('Только TCP'), hint: t('Только TCP-соединения игр.') },
+    { value: 'udp', title: t('Только UDP'), hint: t('Только UDP-соединения игр.') },
+  ];
+
+  const youtubeModes: Array<{ value: Zapret2YoutubeWsState['mode']; title: string; hint: string }> = [
+    { value: 'ws-disorder', title: t('Основной'), hint: t('Режим по умолчанию — помогает с докачкой видео.') },
+    { value: 'ws-fake', title: t('Подмена пакетов'), hint: t('Запасной режим, если основной не помог.') },
+    { value: 'ws-disorder2', title: t('Другие смещения'), hint: t('Ещё один запасной режим.') },
+    { value: 'disabled', title: t('Выключен'), hint: t('Стратегия докачки не применяется.') },
+  ];
+
+  return <>
+    <section className="module-settings-card">
+      <div className="module-settings-card-head">
+        <div>
+          <h3>{t('Игровой фильтр')}</h3>
+          <p>{t('Перехватывает игровые порты и применяет к ним стратегии обхода. Включите, если в игре не находятся игроки или не работает мультиплеер.')}</p>
+        </div>
+      </div>
+      <div className="tg-mode-list" role="radiogroup" aria-label={t('Игровой фильтр')}>
+        {gameModes.map((mode) => (
+          <button
+            key={mode.value}
+            type="button"
+            role="radio"
+            aria-checked={gameFilter.mode === mode.value}
+            className={`module-strategy-option ${gameFilter.mode === mode.value ? 'is-active' : ''}`}
+            onClick={() => setGameFilter((current) => (current ? { ...current, mode: mode.value } : current))}
+          >
+            <i className="settings-radio" />
+            <span><strong>{mode.title}</strong><small>{mode.hint}</small></span>
+          </button>
+        ))}
+      </div>
+      <div className="expert-actions">
+        <button type="button" className="primary-button small" disabled={!filterDirty || busy !== null} onClick={() => void applyFilter()}>
+          <b>{busy === 'game' ? t('Сохранение…') : t('Применить')}</b>
+        </button>
+        {filterDirty && isRunning && <span className="expert-restart-note">{t('Модуль перезапустится автоматически')}</span>}
+      </div>
+    </section>
+
+    <section className="module-settings-card">
+      <div className="module-settings-card-head">
+        <div>
+          <h3>{t('Докачка видео YouTube WS')}</h3>
+          <p>{t('Отдельная стратегия для загрузки видео с YouTube. Помогает, если видео не докачиваются или грузятся рывками.')}</p>
+        </div>
+      </div>
+      <div className="tg-mode-list" role="radiogroup" aria-label={t('Докачка видео YouTube WS')}>
+        {youtubeModes.map((mode) => (
+          <button
+            key={mode.value}
+            type="button"
+            role="radio"
+            aria-checked={youtubeWs.mode === mode.value}
+            className={`module-strategy-option ${youtubeWs.mode === mode.value ? 'is-active' : ''}`}
+            onClick={() => setYoutubeWs((current) => (current ? { ...current, mode: mode.value } : current))}
+          >
+            <i className="settings-radio" />
+            <span><strong>{mode.title}</strong><small>{mode.hint}</small></span>
+          </button>
+        ))}
+      </div>
+      <div className="expert-actions">
+        <button type="button" className="primary-button small" disabled={!youtubeDirty || busy !== null} onClick={() => void applyYoutube()}>
+          <b>{busy === 'youtube' ? t('Сохранение…') : t('Применить')}</b>
+        </button>
+        {youtubeDirty && isRunning && <span className="expert-restart-note">{t('Модуль перезапустится автоматически')}</span>}
+      </div>
+    </section>
+  </>;
+}
+
 export function ModuleSettings({ module, onClose, onToast, onStrategyChange }: {
   module: ModuleManifest;
   onClose: () => void;
@@ -661,7 +801,7 @@ export function ModuleSettings({ module, onClose, onToast, onStrategyChange }: {
       </div>
     </div>
 
-    {module.id === 'zapret' && elevated === false && <div className="module-settings-notice is-elevation">
+    {(module.id === 'zapret' || module.id === 'zapret2') && elevated === false && <div className="module-settings-notice is-elevation">
       <span aria-hidden="true">!</span>
       <div>
         <strong>{t('Нужны права администратора')}</strong>
@@ -674,9 +814,9 @@ export function ModuleSettings({ module, onClose, onToast, onStrategyChange }: {
       <div><strong>{t('Модуль сейчас работает')}</strong><p>{t('Новые настройки вступят в силу после перезапуска модуля.')}</p></div>
     </div>}
 
-    {module.id === 'zapret' && <DpiHostlistSection onToast={onToast} />}
+    {(module.id === 'zapret' || module.id === 'zapret2') && <DpiHostlistSection onToast={onToast} />}
 
-    {module.id === 'zapret' && strategies.length === 0 && <section className="module-settings-card">
+    {(module.id === 'zapret' || module.id === 'zapret2') && strategies.length === 0 && <section className="module-settings-card">
       <div className="module-settings-card-head">
         <div>
           <h3>{t('Профиль обхода')}</h3>
@@ -717,11 +857,13 @@ export function ModuleSettings({ module, onClose, onToast, onStrategyChange }: {
       </div>
     </section>}
 
+    {module.id === 'zapret2' && <Zapret2TogglesSection module={module} onToast={onToast} />}
+
     {module.id === 'tg-ws-proxy' && <TgProxySection module={module} onToast={onToast} />}
 
     {module.id === 'zapret' && <DpiExpertSection module={module} onToast={onToast} />}
 
-    {module.id !== 'zapret' && !strategies.length && <div className="empty-state">
+    {module.id !== 'zapret' && module.id !== 'zapret2' && !strategies.length && <div className="empty-state">
       <span>⚙</span>
       <h3>{t('Настроек пока нет')}</h3>
       <p>{t('У этого модуля нет параметров — он работает сразу после запуска.')}</p>

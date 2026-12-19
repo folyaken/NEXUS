@@ -16,6 +16,7 @@
 
   ; Ядра VPN и модули обхода блокировок.
   nsExec::Exec 'taskkill /F /T /IM "winws.exe"'
+  nsExec::Exec 'taskkill /F /T /IM "winws2.exe"'
   nsExec::Exec 'taskkill /F /T /IM "xray.exe"'
   nsExec::Exec 'taskkill /F /T /IM "sing-box.exe"'
 

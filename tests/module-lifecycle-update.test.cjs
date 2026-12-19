@@ -154,7 +154,7 @@ async function runZapretRollbackTest() {
     const manager = isolatedManager(temp);
     await manager.init();
     const updater = new GithubUpdater(temp, manager);
-    await assert.rejects(updater.installZapret(archive, 'test-version'));
+    await assert.rejects(updater.installZapretEngine('zapret', 'winws.exe', archive, 'test-version'));
     assert.equal(await fsp.readFile(path.join(installRoot, 'old-install.marker'), 'utf8'), 'keep me');
     assert.equal(fs.existsSync(path.join(installRoot, 'release', 'bin', 'winws.exe')), false);
     const leftovers = (await fsp.readdir(path.join(temp, 'bin'))).filter((name) => /^\.zapret-(?:installing|backup)-/.test(name));

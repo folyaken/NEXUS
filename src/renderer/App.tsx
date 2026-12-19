@@ -20,6 +20,7 @@ type Tone = 'green' | 'amber' | 'red' | 'muted';
  */
 const DEMO_MODULES: ModuleManifest[] = [
   { id: 'zapret', name: 'Обход DPI', description: 'Открывает YouTube, Discord и другие сайты без VPN.', enabled: false, executable: './bin/winws.exe', args: ['--wf-tcp=80,443', '--hostlist=list.txt'], status: 'stopped', category: 'dpi', icon: '🛡️', pid: null, log_file: './logs/zapret.log' },
+  { id: 'zapret2', name: 'Обход 2.0', description: 'Новое ядро zapret2: стратегии на Lua, игровые фильтры и докачка видео YouTube WS.', enabled: false, executable: './bin/zapret2/bin/winws2.exe', args: [], status: 'stopped', category: 'dpi', icon: '⚡', pid: null, log_file: './logs/zapret2.log' },
   { id: 'tg-ws-proxy', name: 'TG WS Proxy', description: 'Возвращает доступ к Telegram, когда он заблокирован.', enabled: false, executable: './bin/TgWsProxy_windows_7_64bit.exe', args: ['--portable'], status: 'stopped', category: 'proxy', icon: '◈', pid: null, log_file: './logs/tg-ws-proxy.log', working_dir: './bin', healthcheck: { type: 'tcp', host: '127.0.0.1', port: 1443, timeout_ms: 15000 } },
   { id: 'exitlag-sdk', name: 'ExitLag SDK', description: 'Снижает пинг и убирает лаги в онлайн-играх.', enabled: false, executable: './bin/exitlag-sdk.exe', args: ['--profile', 'balanced'], status: 'stopped', category: 'sdk', icon: '✦', pid: null, log_file: './logs/exitlag-sdk.log' },
   { id: 'dns-guard', name: 'DNS Guard', description: 'Защищает от подмены сайтов и рекламы на уровне DNS.', enabled: false, executable: './bin/dns-guard.exe', args: ['--mode', 'secure'], status: 'stopped', category: 'dns', icon: '⌁', pid: null, log_file: './logs/dns-guard.log' },
@@ -32,7 +33,8 @@ const DEMO_LOGS: ModuleLog[] = [
 ];
 
 const DEMO_UPDATES: UpdateInfo[] = [
-  { id: 'zapret', name: 'Обход DPI', repo: 'Flowseal/zapret-discord-youtube', source: 'GitHub', latestVersion: '1.10.1', installedVersion: null, asset: null, status: 'idle' },
+  { id: 'zapret', name: 'Обход DPI', repo: 'Flowseal/zapret-discord-youtube', source: 'GitHub', latestVersion: '1.10.4', installedVersion: null, asset: null, status: 'idle' },
+  { id: 'zapret2', name: 'Обход 2.0', repo: 'Flowseal/zapret-discord-youtube', source: 'GitHub', latestVersion: '2.0.0', installedVersion: null, asset: null, status: 'idle' },
   { id: 'tg-ws-proxy', name: 'TG WS Proxy', repo: 'Flowseal/tg-ws-proxy', source: 'GitHub', latestVersion: 'v1.10.0', installedVersion: null, asset: null, status: 'idle' },
 ];
 
@@ -512,6 +514,7 @@ function logSourceLabel(id: string): string {
   if (id === 'system') return 'NEXUS';
   if (id === 'jey2ray') return 'Jey2Ray';
   if (id === 'zapret') return 'AntiFilter';
+  if (id === 'zapret2') return 'AntiFilter 2.0';
   return id.replace(/[^a-zа-яё0-9_-]/gi, '').slice(0, 24) || 'module';
 }
 

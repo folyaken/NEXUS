@@ -1,4 +1,4 @@
-import type { AboutSystemInfo, AppSettings, DpiExpertOptions, DpiHostlistResult, ModuleStatusReport, TgProxyOptions, ModuleLog, ModuleManifest, NexusUpdateCheck, UpdateInfo, UserProfile, VpnDiagnostics, VpnLatencySample, VpnProfile, VpnRuntime, VpnSplitApp } from '../main/types';
+import type { AboutSystemInfo, AppSettings, DpiExpertOptions, DpiHostlistResult, ModuleStatusReport, TgProxyOptions, ModuleLog, ModuleManifest, NexusUpdateCheck, UpdateInfo, UserProfile, VpnDiagnostics, VpnLatencySample, VpnProfile, VpnRuntime, VpnSplitApp, Zapret2GameFilterState, Zapret2YoutubeWsState } from '../main/types';
 import type { RunningApp } from '../main/running-apps';
 import type { CommunityLink } from '../main/community';
 import type { DnsCheckResult, DnsProviderMeasureResult } from '../main/dns-check';
@@ -18,6 +18,9 @@ declare global {
       setTgProxyOptions(id: string, options: TgProxyOptions): Promise<ModuleManifest>;
       checkModuleStatus(id: string): Promise<ModuleStatusReport>;
       refreshModuleStrategies(id: string): Promise<ModuleManifest>;
+      getZapret2Toggles(id: string): Promise<{ gameFilter: Zapret2GameFilterState; youtubeWs: Zapret2YoutubeWsState }>;
+      setZapret2GameFilter(id: string, input: Partial<Zapret2GameFilterState>): Promise<void>;
+      setZapret2YoutubeWs(id: string, input: Partial<Zapret2YoutubeWsState>): Promise<void>;
       isElevated(): Promise<boolean>;
       getDpiHosts(): Promise<string[]>;
       addDpiHost(host: string): Promise<DpiHostlistResult>;

@@ -983,12 +983,18 @@ function wireIpc(): void {
   ipcMain.handle('modules:set-tg-options', (_event, id: string, options: unknown) => manager.setTgProxyOptions(String(id ?? ''), options));
   ipcMain.handle('modules:check-status', (_event, id: string) => manager.checkStatus(String(id ?? '')));
   ipcMain.handle('modules:refresh-strategies', (_event, id: string) => manager.refreshStrategies(String(id ?? '')));
+  ipcMain.handle('modules:zapret2-toggles', (_event, id: string) => manager.getZapret2Toggles(String(id ?? '')));
+  ipcMain.handle('modules:zapret2-game-filter', (_event, id: string, input: unknown) => manager.setZapret2GameFilter(String(id ?? ''), input));
+  ipcMain.handle('modules:zapret2-youtube-ws', (_event, id: string, input: unknown) => manager.setZapret2YoutubeWs(String(id ?? ''), input));
   ipcMain.handle('dpi:list-hosts', async () => (await readDpiHostlist(manager.getModulesDir())).hosts);
   // Список читается ядром только при старте, поэтому работающий модуль
   // перезапускается сразу: иначе добавленный сайт остался бы заблокированным.
   ipcMain.handle('dpi:add-host', async (_event, host: unknown) => {
     const result = await addDpiHost(manager.getModulesDir(), String(host ?? ''));
-    const restarted = await manager.reapplyDpiHosts('zapret').catch(() => false);
+    // Перезапускается работающий обход DPI («Обход DPI» или «Обход 2.0» —
+    // вместе они не работают).
+    const restarted = (await manager.reapplyDpiHosts('zapret').catch(() => false))
+      || (await manager.reapplyDpiHosts('zapret2').catch(() => false));
     // Число связанных доменов показывается пользователю: иначе непонятно, почему
     // одна запись «instagram.com» покрывает и картинки, и видео сервиса.
     const added = result.hosts[result.hosts.length - 1] ?? '';
@@ -996,7 +1002,8 @@ function wireIpc(): void {
   });
   ipcMain.handle('dpi:remove-host', async (_event, host: unknown) => {
     const result = await removeDpiHost(manager.getModulesDir(), String(host ?? ''));
-    const restarted = await manager.reapplyDpiHosts('zapret').catch(() => false);
+    const restarted = (await manager.reapplyDpiHosts('zapret').catch(() => false))
+      || (await manager.reapplyDpiHosts('zapret2').catch(() => false));
     return { hosts: result.hosts, restarted };
   });
   ipcMain.handle('logs:list', (_event, id?: string) => {

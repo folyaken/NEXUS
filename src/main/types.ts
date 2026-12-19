@@ -359,3 +359,10 @@ export interface VpnDiagnostics {
   events: VpnDiagnosticEvent[];
   report: string;
 }
+
+export type {
+  Zapret2GameFilterMode,
+  Zapret2GameFilterState,
+  Zapret2YoutubeWsMode,
+  Zapret2YoutubeWsState,
+} from './zapret2-profile';

@@ -1,0 +1,13 @@
+{
+  "id": "zapret2",
+  "name": "Обход 2.0",
+  "description": "Новое ядро zapret2: стратегии на Lua, игровые фильтры и докачка видео YouTube WS.",
+  "enabled": false,
+  "executable": "./bin/zapret2/bin/winws2.exe",
+  "args": [],
+  "status": "stopped",
+  "category": "dpi",
+  "icon": "⚡",
+  "pid": null,
+  "log_file": "./logs/zapret2.log"
+}

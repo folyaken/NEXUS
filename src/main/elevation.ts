@@ -18,7 +18,7 @@ const execFileAsync = promisify(execFile);
  */
 
 /** Модули, которым права администратора обязательны. */
-const ELEVATION_REQUIRED = new Set(['zapret']);
+const ELEVATION_REQUIRED = new Set(['zapret', 'zapret2']);
 
 let cachedResult: boolean | null = null;
 

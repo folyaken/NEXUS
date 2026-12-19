@@ -81,6 +81,7 @@ export function clearSystemProxySync(): void {
  */
 const WORKER_IMAGES = [
   'winws.exe',
+  'winws2.exe',
   'TgWsProxy_windows_7_64bit.exe',
   'TgWsProxy_windows_7_32bit.exe',
   'TgWsProxy_windows_arm64.exe',

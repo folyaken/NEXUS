@@ -22,7 +22,7 @@ const fixture = path.join(__dirname, 'fixtures', 'zapret-release-sim.zip');
   const updater = new GithubUpdater(modulesDir, manager, () => false);
 
   // Установка вызывается напрямую: приватность в собранном JS не проверяется.
-  const executable = await updater['installZapret'](fixture, '1.10.3');
+  const executable = await updater['installZapretEngine']('zapret', 'winws.exe', fixture, '1.10.3');
   await manager.reload();
 
   const zapret = manager.list().find((item) => item.id === 'zapret');

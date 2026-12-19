@@ -13,6 +13,17 @@ import { expandDpiHosts } from './dpi-companions';
 import { buildTgProxyArgs, normalizeTgProxyOptions, readTgProxyOptions } from './tg-proxy-options';
 import { readDpiHostlist, syncDpiHostlistInto } from './dpi-hostlist';
 import { tgWsProxyAssetCandidates } from './platform-assets';
+import {
+  buildZapret2Launch,
+  readZapret2GameFilter,
+  readZapret2YoutubeWs,
+  writeZapret2GameFilter,
+  writeZapret2YoutubeWs,
+  type Zapret2GameFilterMode,
+  type Zapret2GameFilterState,
+  type Zapret2YoutubeWsMode,
+  type Zapret2YoutubeWsState,
+} from './zapret2-profile';
 import { buildZapretLaunch, ensureZapretListFiles, ensureZapretUserLists } from './zapret-profile';
 import { listPidsByImage, waitForExit } from './process-watch';
 import { sanitizeDiagnosticText } from './vpn-diagnostics';
@@ -22,7 +33,14 @@ type ManagedProcess = ChildProcess & { moduleId?: string };
 const TG_WS_PROXY_ID = 'tg-ws-proxy';
 const WORKER_BY_ID: Record<string, string> = {
   zapret: process.platform === 'win32' ? 'winws.exe' : 'winws',
+  zapret2: process.platform === 'win32' ? 'winws2.exe' : 'winws2',
 };
+/**
+ * Оба обхода DPI перехватывают один и тот же трафик через общий драйвер
+ * WinDivert: вместе они конфликтуют. Включение одного модуля автоматически
+ * останавливает второй.
+ */
+const EXCLUSIVE_SIBLING: Record<string, string> = { zapret: 'zapret2', zapret2: 'zapret' };
 const TG_WS_DESCRIPTION = 'Возвращает доступ к Telegram, когда он заблокирован.';
 const TG_WS_HEALTHCHECK: ModuleHealthcheck = { type: 'tcp', host: '127.0.0.1', port: 8080, timeout_ms: 15000 };
 
@@ -38,7 +56,7 @@ function delay(milliseconds: number): Promise<void> {
  * работает. Внутри каждой группы порядок задан явно: сначала обход блокировок,
  * затем доступ к Telegram — ими пользуются чаще всего.
  */
-const MODULE_DISPLAY_ORDER: readonly string[] = ['zapret', TG_WS_PROXY_ID];
+const MODULE_DISPLAY_ORDER: readonly string[] = ['zapret', 'zapret2', TG_WS_PROXY_ID];
 
 function compareModulesForDisplay(left: ModuleManifest, right: ModuleManifest): number {
   const leftReady = left.development ? 1 : 0;
@@ -179,7 +197,7 @@ export class ModuleManager extends EventEmitter {
   async setStrategy(id: string, strategy: string): Promise<ModuleManifest> {
     const module = this.modules.get(id);
     if (!module) throw new Error('Модуль не найден');
-    if (!module.strategies && id !== 'zapret') throw new Error('У этого модуля нет профилей запуска');
+    if (!module.strategies && id !== 'zapret' && id !== 'zapret2') throw new Error('У этого модуля нет профилей запуска');
     if (this.isRunning(id)) throw new Error('Сначала остановите модуль');
     if (this.isUpdating(id)) throw new Error('Дождитесь завершения обновления модуля');
 
@@ -222,6 +240,68 @@ export class ModuleManager extends EventEmitter {
       this.emitLog(id, 'info', 'Модуль перезапущен с новыми параметрами');
     }
     return this.modules.get(id) ?? module;
+  }
+
+  /** Папка установленного релиза модуля (там живут списки и файлы-флаги). */
+  private releaseRootOf(module: ModuleManifest): string {
+    return module.working_dir
+      ? this.resolvePath(module.working_dir)
+      : path.join(this.modulesDir, 'bin', module.id);
+  }
+
+  /** Перезапускает модуль, если он работал: настройки применяются ядром только при старте. */
+  private async restartIfRunning(id: string): Promise<void> {
+    if (!this.isRunning(id)) return;
+    await this.stop(id, { forget: false });
+    await this.start(id);
+    this.emitLog(id, 'info', 'Модуль перезапущен с новыми настройками');
+  }
+
+  /**
+   * Переключатели «Обход 2.0»: игровой фильтр и режим докачки YouTube WS.
+   *
+   * Состояние живёт в файлах-флагах самого релиза (`utils/*.enabled`) — их же
+   * читает сборка команды запуска. Изменение применяется перезапуском модуля.
+   */
+  async getZapret2Toggles(id: string): Promise<{ gameFilter: Zapret2GameFilterState; youtubeWs: Zapret2YoutubeWsState }> {
+    const module = this.modules.get(id);
+    if (!module) throw new Error('Модуль не найден');
+    const releaseRoot = this.releaseRootOf(module);
+    return {
+      gameFilter: await readZapret2GameFilter(releaseRoot),
+      youtubeWs: await readZapret2YoutubeWs(releaseRoot),
+    };
+  }
+
+  async setZapret2GameFilter(id: string, input: unknown): Promise<void> {
+    const module = this.modules.get(id);
+    if (!module) throw new Error('Модуль не найден');
+    if (this.isUpdating(id)) throw new Error('Дождитесь завершения обновления модуля');
+    const releaseRoot = this.releaseRootOf(module);
+    const current = await readZapret2GameFilter(releaseRoot);
+    const raw = (input ?? {}) as { mode?: unknown; tcpRange?: unknown; udpRange?: unknown };
+    const next: Zapret2GameFilterState = {
+      mode: (['disabled', 'tcp', 'udp', 'all'].includes(String(raw.mode)) ? String(raw.mode) : 'disabled') as Zapret2GameFilterMode,
+      tcpRange: typeof raw.tcpRange === 'string' && raw.tcpRange.trim() ? raw.tcpRange : current.tcpRange,
+      udpRange: typeof raw.udpRange === 'string' && raw.udpRange.trim() ? raw.udpRange : current.udpRange,
+    };
+    await writeZapret2GameFilter(releaseRoot, next);
+    this.emitLog(id, 'info', `Игровой фильтр сохранён: ${next.mode}`);
+    await this.restartIfRunning(id);
+  }
+
+  async setZapret2YoutubeWs(id: string, input: unknown): Promise<void> {
+    const module = this.modules.get(id);
+    if (!module) throw new Error('Модуль не найден');
+    if (this.isUpdating(id)) throw new Error('Дождитесь завершения обновления модуля');
+    const raw = (input ?? {}) as { mode?: unknown };
+    const mode = String(raw.mode ?? '');
+    const next: Zapret2YoutubeWsState = {
+      mode: (['disabled', 'ws-fake', 'ws-disorder', 'ws-disorder2'].includes(mode) ? mode : 'disabled') as Zapret2YoutubeWsMode,
+    };
+    await writeZapret2YoutubeWs(this.releaseRootOf(module), next);
+    this.emitLog(id, 'info', `YouTube WS сохранён: ${next.mode}`);
+    await this.restartIfRunning(id);
   }
 
   /**
@@ -269,13 +349,33 @@ export class ModuleManager extends EventEmitter {
    */
   async reapplyDpiHosts(id: string): Promise<boolean> {
     const module = this.modules.get(id);
-    if (!module || id !== 'zapret') return false;
+    if (!module || (id !== 'zapret' && id !== 'zapret2')) return false;
     if (this.isUpdating(id) || !this.isRunning(id)) return false;
 
     await this.stop(id, { forget: false });
     await this.start(id);
     this.emitLog(id, 'info', 'Модуль перезапущен — новый список сайтов активен');
     return true;
+  }
+
+  /**
+   * Останавливает второй обход DPI, если тот работает.
+   *
+   * Работающий снаружи (не через NEXUS) процесс тоже учитывается: он
+   * обнаруживается по имени ядра и останавливается перед запуском.
+   */
+  private async stopExclusiveSibling(id: string): Promise<void> {
+    const siblingId = EXCLUSIVE_SIBLING[id];
+    if (!siblingId) return;
+    const sibling = this.modules.get(siblingId);
+    if (!sibling) return;
+    if (!this.processes.has(siblingId) && !this.workerPids.has(siblingId)) {
+      const pid = await this.discoverWorker(sibling);
+      if (pid) this.workerPids.set(siblingId, pid);
+    }
+    if (!this.processes.has(siblingId) && !this.workerPids.has(siblingId)) return;
+    await this.stop(siblingId, { forget: false });
+    this.emitLog(id, 'info', `«${sibling.name}» остановлен — одновременно работает только один обход DPI`);
   }
 
   /** Фактическое состояние модуля: процесс, PID и доступность порта. */
@@ -387,6 +487,10 @@ export class ModuleManager extends EventEmitter {
     // к уже работающему процессу или поднять свой» нельзя принимать по
     // устаревшему на секунду ответу.
     this.pidCache.clear();
+    // Обходы DPI конфликтуют через общий драйвер WinDivert: второй модуль
+    // останавливается до запуска первого, иначе трафик начнут обрабатывать
+    // два ядра сразу и сайты перестанут открываться.
+    await this.stopExclusiveSibling(id);
     const existingWorker = await this.discoverWorker(module);
     if (existingWorker) {
       if (module.healthcheck) {
@@ -432,7 +536,7 @@ export class ModuleManager extends EventEmitter {
         throw new Error(message);
       }
       const releaseRoot = module.working_dir ? this.resolvePath(module.working_dir) : path.dirname(batchFile);
-      if (id === 'zapret') {
+      if (id === 'zapret' || id === 'zapret2') {
         // Списки, которые обычно создаёт service.bat. Ядро запускается напрямую,
         // поэтому позаботиться о них должно приложение.
         await ensureZapretUserLists(releaseRoot);
@@ -443,7 +547,9 @@ export class ModuleManager extends EventEmitter {
       // массивом аргументов. Командный интерпретатор в цепочке не участвует,
       // поэтому перенос строки через `^` больше ничего сломать не может —
       // именно он приводил к ошибке «'--filter-udp' is not recognized».
-      const direct = await buildZapretLaunch(batchFile, releaseRoot, module.extra_args ?? []);
+      const direct = id === 'zapret2'
+        ? await buildZapret2Launch(batchFile, releaseRoot, module.extra_args ?? [])
+        : await buildZapretLaunch(batchFile, releaseRoot, module.extra_args ?? []);
       if (direct) {
         executable = direct.executable;
         args = direct.args;
@@ -458,6 +564,13 @@ export class ModuleManager extends EventEmitter {
           this.emitLog(id, 'info', `Созданы отсутствующие списки Zapret: ${createdLists.join(', ')}`);
         }
         this.emitLog(id, 'info', `Запуск стратегии ${strategy}: ${path.basename(direct.executable)} · параметров — ${direct.args.length}`);
+      } else if (id === 'zapret2') {
+        // Профили zapret2 собирают команду через service.bat с интерактивными
+        // шагами и проверкой обновлений — запускать их через командный файл
+        // нельзя. Неразобранный профиль — честная ошибка, а не тихий сбой.
+        const message = `Профиль ${path.basename(batchFile)} не удалось разобрать для запуска ядра. Выберите другой профиль или нажмите «Проверить обновления», чтобы переустановить модуль.`;
+        this.failModule(module, message);
+        throw new Error(message);
       } else {
         // Запасной путь для профилей необычного вида: как раньше, через
         // интерпретатор. Он менее надёжен, поэтому используется только когда
@@ -471,7 +584,7 @@ export class ModuleManager extends EventEmitter {
     } else {
       executable = this.resolvePath(module.executable);
       if (!existsSync(executable)) {
-        const fallbackNames = id === 'zapret' ? ['winws.exe'] : id === TG_WS_PROXY_ID ? tgWsProxyAssetCandidates() : [];
+        const fallbackNames = id === 'zapret' ? ['winws.exe'] : id === 'zapret2' ? ['winws2.exe'] : id === TG_WS_PROXY_ID ? tgWsProxyAssetCandidates() : [];
         for (const fallbackName of fallbackNames) {
           const discovered = await this.findFile(this.modulesDir, fallbackName);
           if (!discovered) continue;

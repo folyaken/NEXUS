@@ -39,6 +39,9 @@ export const XRAY_TUN_RELEASE = 'v26.7.28';
 // с этой линией модуля. «Обход DPI» закреплён на последнем релизе с winws.exe —
 // поддержка zapret2 идёт отдельным модулем «Обход 2.0».
 export const ZAPRET_WINWS1_RELEASE = '1.10.4';
+// Линия zapret2 закреплена на проверенном релизе 2.0.0: следующие выпуски
+// Flowseal могут менять формат профилей, и обновление проверяется отдельно.
+export const ZAPRET2_RELEASE = '2.0.0';
 // Official GitHub release metadata for the pinned fallback. It remains
 // verifiable even when the GitHub API is temporarily unavailable.
 const XRAY_TUN_ASSETS: Record<string, { size: number; sha256: string }> = {
@@ -117,7 +120,16 @@ export class GithubUpdater extends EventEmitter {
       releaseTag: ZAPRET_WINWS1_RELEASE,
       assetKind: 'zip',
       selectAsset: (assets) => process.platform === 'win32' ? assets.find((asset) => asset.name.endsWith('.zip') && asset.name.includes('zapret-discord-youtube')) : undefined,
-      install: (assetPath, version) => this.installZapret(assetPath, version),
+      install: (assetPath, version) => this.installZapretEngine('zapret', 'winws.exe', assetPath, version),
+    });
+    this.targets.push({
+      id: 'zapret2',
+      name: 'Обход 2.0',
+      repo: 'Flowseal/zapret-discord-youtube',
+      releaseTag: ZAPRET2_RELEASE,
+      assetKind: 'zip',
+      selectAsset: (assets) => process.platform === 'win32' ? assets.find((asset) => asset.name.endsWith('.zip') && asset.name.includes('zapret-discord-youtube')) : undefined,
+      install: (assetPath, version) => this.installZapretEngine('zapret2', 'winws2.exe', assetPath, version),
     });
     this.targets.push({
       id: 'tg-ws-proxy',
@@ -581,11 +593,15 @@ export class GithubUpdater extends EventEmitter {
     return `./bin/${filename}`;
   }
 
-  private async installZapret(assetPath: string, version: string): Promise<string> {
+  /**
+   * Устанавливает релиз Flowseal (линия winws1 «zapret» или winws2 «zapret2»)
+   * в отдельную папку модуля с полной раскладкой релиза: bin, списки, профили.
+   */
+  private async installZapretEngine(moduleId: 'zapret' | 'zapret2', coreName: string, assetPath: string, version: string): Promise<string> {
     const binDirectory = path.join(this.modulesDir, 'bin');
-    const installRoot = path.join(binDirectory, 'zapret');
-    const stagingRoot = path.join(binDirectory, `.zapret-installing-${process.pid}-${Date.now()}`);
-    const backupRoot = path.join(binDirectory, `.zapret-backup-${process.pid}-${Date.now()}`);
+    const installRoot = path.join(binDirectory, moduleId);
+    const stagingRoot = path.join(binDirectory, `.${moduleId}-installing-${process.pid}-${Date.now()}`);
+    const backupRoot = path.join(binDirectory, `.${moduleId}-backup-${process.pid}-${Date.now()}`);
     await fs.mkdir(binDirectory, { recursive: true });
     await fs.rm(stagingRoot, { recursive: true, force: true });
     await fs.mkdir(stagingRoot, { recursive: true });
@@ -608,8 +624,8 @@ export class GithubUpdater extends EventEmitter {
         }
         await fs.rm(innerRoot, { recursive: true, force: true }).catch(() => undefined);
       }
-      const stagedExecutable = await this.findFile(stagingRoot, 'winws.exe');
-      if (!stagedExecutable) throw new Error('В GitHub ZIP не найден winws.exe');
+      const stagedExecutable = await this.findFile(stagingRoot, coreName);
+      if (!stagedExecutable) throw new Error(`В GitHub ZIP не найден ${coreName}`);
       // Берутся все профили релиза, а не три захардкоженных: Zapret регулярно
       // добавляет стратегии под конкретные сервисы, и раньше они были недоступны.
       const stagedStrategies: Record<string, string> = {};
@@ -641,13 +657,15 @@ export class GithubUpdater extends EventEmitter {
       for (const [strategy, relativePath] of Object.entries(stagedStrategies)) {
         strategies[strategy] = `./${path.relative(this.modulesDir, path.join(installRoot, relativePath)).split(path.sep).join('/')}`;
       }
-      await this.updateManifest('zapret', {
+      await this.updateManifest(moduleId, {
         executable: relativeExecutable,
         working_dir: relativeWorkingDir,
         launch_mode: 'batch',
         strategy: strategies['general (ALT10)'] ? 'general (ALT10)' : Object.keys(strategies)[0],
         strategies,
-        args: ['--wf-tcp=80,443', '--hostlist=lists/list-general.txt'],
+        args: moduleId === 'zapret2'
+          ? ['--wf-tcp-out=80,443', '--hostlist=lists/list-general.txt']
+          : ['--wf-tcp=80,443', '--hostlist=lists/list-general.txt'],
         installed_version: version,
       });
       committed = true;
